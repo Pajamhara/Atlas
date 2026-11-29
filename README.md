@@ -58,9 +58,9 @@ git push origin v1.0.0
 
 | Système | Fichiers |
 |---|---|
-| Windows | `.exe` (x64, x86, arm64) et `.msi` (x64, x86) |
-| macOS | `.dmg` et `.zip` (Intel et Apple Silicon) |
-| Linux | `.AppImage`, `.deb`, `.rpm`, `.tar.gz` (x64 et arm64) |
+| Windows | `.exe` (installeur, x64) et `.msi` (x64) |
+| macOS | `.dmg` (Intel x64 et Apple Silicon arm64) |
+| Linux | `.AppImage`, `.deb` et `.rpm` (x64) |
 
 Les `*.blockmap` permettent des mises à jour différentielles et les `latest*.yml` indiquent la dernière version : ne pas les supprimer.
 
