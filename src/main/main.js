@@ -142,7 +142,7 @@ function createWindow() {
     height: cfg.windowHeight,
     minWidth: 980,
     minHeight: 640,
-    backgroundColor: cfg.theme === "dark" ? "#0e1512" : "#f1f6f4",
+    backgroundColor: cfg.theme === "dark" ? "#12111a" : "#f5f4fb",
     title: `Atlas v${app.getVersion()}`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     show: false,
