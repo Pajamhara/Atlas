@@ -27,7 +27,7 @@
       <thead><tr><th>Matériel</th><th>Catégorie</th><th>Statut</th><th>Achat</th><th class="num">Prix</th><th>Garantie</th><th></th></tr></thead>
       <tbody>${rows.map((i) => `
         <tr data-id="${i.id}">
-          <td class="item-name">${A.esc(i.name)}<small>${A.esc([i.brand, i.model].filter(Boolean).join(" ") || i.serial || "")}</small></td>
+          <td><div class="withthumb">${A.thumbBtn(i)}<div class="item-name">${A.esc(i.name)}<small>${A.esc([i.brand, i.model].filter(Boolean).join(" ") || i.serial || "")}</small></div></div></td>
           <td>${A.catChip(i.category_name, i.category_emoji, i.category_color)}</td>
           <td>${A.itemStatus(i)}</td>
           <td class="muted">${A.esc(A.fmtDate(i.purchase_date))}</td>
@@ -45,6 +45,7 @@
     root.querySelectorAll("tbody tr[data-id]").forEach((tr) => {
       const it = rows.find((r) => r.id === Number(tr.dataset.id));
       A.$("[data-edit]", tr).onclick = () => A.openItemForm({ item: it });
+      A.$("[data-photos]", tr).onclick = () => A.onThumb(it);
       A.$("[data-exit]", tr).onclick = async () => {
         if (it.status === "owned") return A.openExitForm(it);
         await A.api("reownItem", it.id);
@@ -94,6 +95,7 @@
         const total = rows.reduce((s, r) => s + r.price, 0);
         out.innerHTML = `<div class="muted" style="margin-bottom:8px">${rows.length} matériel(s) · total <b class="money">${A.money(total)}</b></div>` + A.itemsTable(rows);
         A.bindItemsTable(out, rows);
+        A.hydratePhotos(out);
       };
       q.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 180); };
       cat.onchange = run; st.onchange = run;

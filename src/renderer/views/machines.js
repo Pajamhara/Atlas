@@ -109,7 +109,7 @@
         <thead><tr><th>Composant</th><th>Installé depuis</th><th>Garantie</th><th class="num">Prix</th><th></th></tr></thead>
         <tbody>${d.items.map((i) => `
           <tr data-id="${i.id}">
-            <td>${A.catChip(i.category_name, i.category_emoji, i.category_color)}<div class="item-name" style="margin-top:4px">${A.esc(i.name)}<small>${A.esc([i.brand, i.model].filter(Boolean).join(" "))}</small></div></td>
+            <td><div class="withthumb">${A.thumbBtn(i)}<div>${A.catChip(i.category_name, i.category_emoji, i.category_color)}<div class="item-name" style="margin-top:4px">${A.esc(i.name)}<small>${A.esc([i.brand, i.model].filter(Boolean).join(" "))}</small></div></div></div></td>
             <td class="muted">${A.esc(A.fmtDate(i.installed_since))}<div class="sub">${A.esc(A.since(i.installed_since))}</div></td>
             <td>${A.warrantyCell(i)}</td>
             <td class="num money">${A.money(i.price)}</td>
@@ -122,9 +122,11 @@
           <tr class="total"><td colspan="3">Total de la configuration</td><td class="num money">${A.money(d.currentCost)}</td><td></td></tr>
         </tbody></table></div>`;
     A.$("#add-comp", body).onclick = () => A.openItemForm({ machine: m });
+    A.hydratePhotos(body);
     body.querySelectorAll("tbody tr[data-id]").forEach((tr) => {
       const it = d.items.find((x) => x.id === Number(tr.dataset.id));
       A.$("[data-edit]", tr).onclick = () => A.openItemForm({ item: it });
+      A.$("[data-photos]", tr).onclick = () => A.onThumb(it);
       A.$("[data-replace]", tr).onclick = () => A.openChangeForm({ machine: m, outItem: it });
       A.$("[data-remove]", tr).onclick = () => A.openChangeForm({ machine: m, outItem: it, mode: "none" });
     });

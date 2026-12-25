@@ -170,6 +170,69 @@ window.Atlas = {
     return [y ? `${y} an${y > 1 ? "s" : ""}` : "", m ? `${m} mois` : ""].filter(Boolean).join(" ");
   };
 
+  /* ----- Photos ----- */
+  A.photoCache = new Map();
+  // URL de données d'une photo (les miniatures sont mises en cache)
+  A.photo = (file, thumb) => {
+    const key = file + (thumb ? ":t" : "");
+    if (thumb && A.photoCache.has(key)) return A.photoCache.get(key);
+    const p = A.api("getPhoto", file, !!thumb);
+    if (thumb) A.photoCache.set(key, p);
+    return p;
+  };
+  A.hydratePhotos = (root) =>
+    root.querySelectorAll("img[data-photo]").forEach((img) =>
+      A.photo(img.dataset.photo, img.dataset.thumb === "1").then((src) => {
+        if (src && img.isConnected) { img.src = src; img.classList.add("loaded"); }
+      })
+    );
+
+  // Redimensionne une image choisie par l'utilisateur (JPEG 1600 px + miniature) puis l'enregistre
+  A.importImage = async (file) => {
+    const bmp = await createImageBitmap(file); // respecte l'orientation EXIF (photos de téléphone)
+    const render = (max, quality) => new Promise((resolve, reject) => {
+      const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); // fond blanc pour les PNG transparents
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      c.toBlob((b) => (b ? b.arrayBuffer().then((buf) => resolve(new Uint8Array(buf))) : reject(new Error("Image illisible."))), "image/jpeg", quality);
+    });
+    try {
+      return await A.api("savePhoto", { full: await render(1600, 0.86), thumb: await render(420, 0.8) });
+    } finally { if (bmp.close) bmp.close(); }
+  };
+
+  // Vignette cliquable d'un matériel (photo de couverture, ou icône de sa catégorie)
+  A.thumbBtn = (i) => `<button type="button" class="thumb-btn" data-photos title="${i.photo_count ? "Voir les photos" : "Ajouter une photo"}" aria-label="${i.photo_count ? "Voir les photos" : "Ajouter une photo"}">${
+    i.cover ? `<img data-photo="${A.esc(i.cover)}" data-thumb="1" alt="" />` : `<span class="ph">${A.esc(i.category_emoji || "📦")}</span>`}${i.photo_count > 1 ? `<i class="cnt">${i.photo_count}</i>` : ""}</button>`;
+  // Clic sur une vignette : visionneuse s'il y a des photos, sinon formulaire pour en ajouter
+  A.onThumb = (it) => (it.photo_count ? A.openPhotoViewer(it.id) : A.openItemForm({ item: it }));
+
+  // Visionneuse des photos d'un matériel
+  A.openPhotoViewer = async (itemId) => {
+    const it = await A.api("getItem", itemId);
+    if (!it.photos.length) return A.openItemForm({ item: it });
+    A.openModal({
+      title: it.name, wide: true,
+      html: `<div class="viewer"><div class="main"><img alt="" /></div>
+        ${it.photos.length > 1 ? `<div class="thumbs">${it.photos.map((p, i) => `<button type="button" data-i="${i}" class="${i === 0 ? "on" : ""}" aria-label="Photo ${i + 1}"><img data-photo="${A.esc(p)}" data-thumb="1" alt="" /></button>`).join("")}</div>` : ""}
+        <div class="modal-foot"><button class="btn" data-edit>Modifier le matériel</button><button class="btn primary" data-close2>Fermer</button></div></div>`,
+      onMount(modal, close) {
+        const main = A.$(".main img", modal);
+        const show = async (f) => { const src = await A.photo(f, false); if (src) main.src = src; };
+        show(it.photos[0]); A.hydratePhotos(modal);
+        modal.querySelectorAll(".thumbs button").forEach((b) => (b.onclick = () => {
+          modal.querySelectorAll(".thumbs button").forEach((x) => x.classList.toggle("on", x === b));
+          show(it.photos[Number(b.dataset.i)]);
+        }));
+        A.$("[data-close2]", modal).onclick = close;
+        A.$("[data-edit]", modal).onclick = () => { close(); A.openItemForm({ item: it }); };
+      },
+    });
+  };
+
   A.emptyState = (text, btnLabel, btnId) =>
     `<div class="empty"><div>${A.esc(text)}</div>${btnLabel ? `<button class="btn primary" id="${btnId}">${A.esc(btnLabel)}</button>` : ""}</div>`;
 })(window.Atlas);

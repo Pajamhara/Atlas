@@ -28,6 +28,7 @@ const EVENT_TYPES = {
   systeme: "Système",
   autre: "Autre",
 };
+const PHOTO_RE = /^[A-Za-z0-9-]{8,64}$/;
 const EXIT_STATUSES = ["sold", "broken", "gifted"];
 
 function init(file) {
@@ -105,6 +106,18 @@ function migrate() {
     for (const c of DEFAULT_CATEGORIES) ins.run(...c);
     db.pragma("user_version = 1");
   }
+  if (version < 2) {
+    db.exec(`
+      CREATE TABLE item_photos (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id  INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+        file     TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX idx_item_photos_item ON item_photos(item_id);
+    `);
+    db.pragma("user_version = 2");
+  }
 }
 
 /* ---------- Utilitaires ---------- */
@@ -149,6 +162,13 @@ function insertItem(c) {
     .run(c).lastInsertRowid;
 }
 
+// Remplace les photos d'un matériel (la première sert de couverture)
+function setPhotos(itemId, files) {
+  db.prepare("DELETE FROM item_photos WHERE item_id = ?").run(itemId);
+  const ins = db.prepare("INSERT INTO item_photos (item_id, file, position) VALUES (?, ?, ?)");
+  (Array.isArray(files) ? files : []).filter((f) => PHOTO_RE.test(String(f))).slice(0, 12).forEach((f, i) => ins.run(itemId, f, i));
+}
+
 const getItem = (id) => db.prepare("SELECT * FROM items WHERE id = ?").get(id);
 
 // Ferme l'installation en cours d'un composant (sans jamais finir avant d'avoir commencé)
@@ -188,7 +208,9 @@ function insertEvent(e) {
 
 const ITEM_SELECT = `
   SELECT i.*, c.name AS category_name, c.emoji AS category_emoji, c.color AS category_color,
-         a.machine_id AS machine_id, m.name AS machine_name, a.start_date AS installed_since
+         a.machine_id AS machine_id, m.name AS machine_name, a.start_date AS installed_since,
+         (SELECT file FROM item_photos p WHERE p.item_id = i.id ORDER BY position, id LIMIT 1) AS cover,
+         (SELECT COUNT(*) FROM item_photos p WHERE p.item_id = i.id) AS photo_count
   FROM items i
   LEFT JOIN categories c ON c.id = i.category_id
   LEFT JOIN assignments a ON a.item_id = i.id AND a.end_date IS NULL
@@ -347,6 +369,7 @@ const api = {
     db.transaction(() => {
       const c = cleanItem(data);
       const id = insertItem(c);
+      setPhotos(id, data.photos);
       if (data.machine_id) {
         const machine = db.prepare("SELECT id, name FROM machines WHERE id = ?").get(Number(data.machine_id));
         need(machine, "Machine introuvable.");
@@ -358,15 +381,28 @@ const api = {
       return id;
     })(),
 
-  updateItem: (id, data) => {
-    const c = cleanItem(data);
-    return db
-      .prepare(
-        `UPDATE items SET name=@name, brand=@brand, model=@model, category_id=@category_id, serial=@serial,
-         purchase_date=@purchase_date, price=@price, vendor=@vendor, warranty_end=@warranty_end, notes=@notes WHERE id=@id`
-      )
-      .run({ ...c, id }).changes;
+  updateItem: (id, data) =>
+    db.transaction(() => {
+      const c = cleanItem(data);
+      const r = db
+        .prepare(
+          `UPDATE items SET name=@name, brand=@brand, model=@model, category_id=@category_id, serial=@serial,
+           purchase_date=@purchase_date, price=@price, vendor=@vendor, warranty_end=@warranty_end, notes=@notes WHERE id=@id`
+        )
+        .run({ ...c, id }).changes;
+      if (Array.isArray(data.photos)) setPhotos(id, data.photos);
+      return r;
+    })(),
+
+  // Un matériel avec toutes ses photos
+  getItem: (id) => {
+    const it = db.prepare(`${ITEM_SELECT} WHERE i.id = ?`).get(id);
+    need(it, "Matériel introuvable.");
+    return { ...it, photos: db.prepare("SELECT file FROM item_photos WHERE item_id = ? ORDER BY position, id").all(id).map((r) => r.file) };
   },
+
+  // Fichiers de photos référencés (ménage des fichiers orphelins)
+  photoFiles: () => db.prepare("SELECT DISTINCT file FROM item_photos").all().map((r) => r.file),
 
   deleteItem: (id) => db.prepare("DELETE FROM items WHERE id = ?").run(id).changes,
 
@@ -413,6 +449,7 @@ const api = {
         closeAssignment(inItem.id, p.date); // s'il était dans une autre machine, il en sort
       } else if (p.new_item) {
         const id = insertItem(cleanItem({ ...p.new_item, purchase_date: p.new_item.purchase_date || p.date }));
+        setPhotos(id, p.new_item.photos);
         inItem = getItem(id);
       }
 
@@ -529,4 +566,4 @@ function backupTo(file) {
   return db.backup(file);
 }
 
-module.exports = { init, close, backupTo, api, DEFAULT_CATEGORIES, MACHINE_KINDS, EVENT_TYPES };
+module.exports = { init, close, backupTo, api, PHOTO_RE, DEFAULT_CATEGORIES, MACHINE_KINDS, EVENT_TYPES };

@@ -11,6 +11,7 @@ Même famille visuelle que Constellation et Astra (fond très sombre teinté, un
 - **Changer un composant** : remplacer, ajouter ou retirer en une fenêtre. Atlas met à jour l'historique et écrit **automatiquement dans le journal** (« RTX 3060 → RTX 4070 »). L'ancien composant peut être gardé en stock, vendu (avec prix de revente), déclaré hors service ou donné. Un composant en stock peut être réinstallé dans une autre machine.
 - **Journal** : upgrades, réparations, entretien, réinstallations… avec un coût facultatif.
 - **Inventaire** : tout le matériel avec recherche (nom, marque, modèle, n° de série, vendeur, prix), filtres par catégorie et statut, **export CSV** (compatible Excel).
+- **Photos** : jusqu'à 12 par matériel (sélection de fichiers, glisser-déposer ou copier-coller), redimensionnées automatiquement ; la première sert de couverture. Vignettes dans l'inventaire et dans la configuration des machines, visionneuse au clic, et photos du nouveau composant lors d'un remplacement. La sauvegarde est maintenant un `.zip` qui contient la base et les photos (les anciennes sauvegardes `.db` restent acceptées).
 - **Prix** : par composant, par machine (configuration actuelle et total investi), global (total investi, parc actuel, coût net après revente).
 - **Garanties** : date de fin de garantie par matériel, alerte sur le tableau de bord pour les 90 prochains jours.
 - **Statistiques** : achats par année, par catégorie, valeur du parc dans le temps, investissement par machine.
@@ -41,6 +42,7 @@ Stockées dans `%APPDATA%/Atlas/` :
 | Fichier | Contenu |
 |---|---|
 | `atlas.db` (SQLite) | machines, matériel, historique d'installation, journal, catégories |
+| `photos/` | les photos des matériels (JPEG et miniatures) |
 | `config.json` | `theme`, `currency`, `windowWidth`, `windowHeight`, `closeToTray` |
 
 Le modèle : un **matériel** (`items`) est installé dans une **machine** pendant une période (`assignments` : date de début, date de fin). La configuration à une date donnée se déduit de ces périodes ; le **journal** (`events`) est tenu à jour par « Changer un composant » ou saisi à la main.

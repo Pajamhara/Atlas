@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, nativeTheme } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
+const AdmZip = require("adm-zip");
 
 const config = require("./config");
 const db = require("./db");
@@ -34,10 +36,52 @@ app.on("before-quit", () => {
   quitting = true;
 });
 
+/* ---------- Photos : stockées en fichiers JPEG dans le dossier de données ---------- */
+
+const photosDir = () => path.join(app.getPath("userData"), "photos");
+const isJpeg = (b) => b && b.length > 3 && b.length <= 12 * 1024 * 1024 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+
+// Supprime les photos qui ne sont plus rattachées à aucun matériel
+function cleanupPhotos() {
+  try {
+    const used = new Set(db.api.photoFiles());
+    for (const f of fs.readdirSync(photosDir())) {
+      const m = /^([A-Za-z0-9-]+?)(_t)?\.jpg$/.exec(f);
+      if (m && !used.has(m[1])) fs.unlinkSync(path.join(photosDir(), f));
+    }
+  } catch (e) {
+    console.error("[photos] ménage impossible :", e.message);
+  }
+}
+
 /* ---------- API exposée au renderer ---------- */
 
 const api = {
   ...db.api,
+
+  // Les modifications de matériel déclenchent le ménage des photos devenues inutiles
+  addItem: (data) => { const id = db.api.addItem(data); cleanupPhotos(); return id; },
+  updateItem: (id, data) => { const r = db.api.updateItem(id, data); cleanupPhotos(); return r; },
+  deleteItem: (id) => { const r = db.api.deleteItem(id); cleanupPhotos(); return r; },
+  changeComponent: (p) => { const r = db.api.changeComponent(p); cleanupPhotos(); return r; },
+
+  // Reçoit une photo déjà redimensionnée par l'interface (grande version + miniature)
+  savePhoto: ({ full, thumb }) => {
+    const f = Buffer.from(full || []), t = Buffer.from(thumb || []);
+    if (!isJpeg(f) || !isJpeg(t)) throw new Error("Image invalide.");
+    const id = crypto.randomUUID();
+    fs.mkdirSync(photosDir(), { recursive: true });
+    fs.writeFileSync(path.join(photosDir(), `${id}.jpg`), f);
+    fs.writeFileSync(path.join(photosDir(), `${id}_t.jpg`), t);
+    return id;
+  },
+
+  // Renvoie une photo sous forme d'URL de données (null si elle n'existe pas)
+  getPhoto: (file, thumb) => {
+    if (!db.PHOTO_RE.test(String(file))) return null;
+    const p = path.join(photosDir(), `${file}${thumb ? "_t" : ""}.jpg`);
+    return fs.existsSync(p) ? "data:image/jpeg;base64," + fs.readFileSync(p).toString("base64") : null;
+  },
 
   version: () => app.getVersion(),
   getConfig: () => config.get(),
@@ -74,34 +118,58 @@ const api = {
     return true;
   },
 
+  // Sauvegarde = un fichier .zip contenant la base ET toutes les photos
   backup: async () => {
     const stamp = new Date().toISOString().slice(0, 10);
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
       title: "Sauvegarder les données Atlas",
-      defaultPath: `atlas-sauvegarde-${stamp}.db`,
-      filters: [{ name: "Base Atlas", extensions: ["db"] }],
+      defaultPath: `atlas-sauvegarde-${stamp}.zip`,
+      filters: [{ name: "Sauvegarde Atlas", extensions: ["zip"] }],
     });
     if (canceled || !filePath) return false;
-    await db.backupTo(filePath);
+    const tmp = path.join(app.getPath("temp"), `atlas-${Date.now()}.db`);
+    await db.backupTo(tmp);
+    try {
+      const zip = new AdmZip();
+      zip.addFile("atlas.db", fs.readFileSync(tmp));
+      if (fs.existsSync(photosDir())) {
+        for (const f of fs.readdirSync(photosDir())) if (/^[A-Za-z0-9-]+(_t)?\.jpg$/.test(f)) zip.addFile(`photos/${f}`, fs.readFileSync(path.join(photosDir(), f)));
+      }
+      zip.writeZip(filePath);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
     return true;
   },
 
+  // Accepte les sauvegardes .zip (base + photos) et les anciennes sauvegardes .db (base seule)
   restore: async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
       title: "Restaurer une sauvegarde Atlas",
-      filters: [{ name: "Base Atlas", extensions: ["db"] }],
+      filters: [{ name: "Sauvegarde Atlas", extensions: ["zip", "db"] }],
       properties: ["openFile"],
     });
     if (canceled || !filePaths[0]) return false;
 
-    // Vérifie que le fichier ressemble bien à une base Atlas
     const Database = require("better-sqlite3");
+    const tmp = path.join(app.getPath("temp"), `atlas-restore-${Date.now()}.db`);
+    let entries = [];
+    let hasPhotos = false;
     try {
-      const probe = new Database(filePaths[0], { readonly: true, fileMustExist: true });
+      if (/\.zip$/i.test(filePaths[0])) {
+        const zip = new AdmZip(filePaths[0]);
+        entries = zip.getEntries();
+        const dbEntry = entries.find((e) => e.entryName === "atlas.db");
+        if (!dbEntry) throw new Error("base absente");
+        fs.writeFileSync(tmp, dbEntry.getData());
+        hasPhotos = true;
+      } else fs.copyFileSync(filePaths[0], tmp);
+      const probe = new Database(tmp, { readonly: true, fileMustExist: true });
       probe.prepare("SELECT 1 FROM items LIMIT 1").get();
       probe.prepare("SELECT 1 FROM machines LIMIT 1").get();
       probe.close();
     } catch {
+      fs.rmSync(tmp, { force: true });
       dialog.showErrorBox("Fichier invalide", "Ce fichier n'est pas une sauvegarde Atlas valide.");
       return false;
     }
@@ -109,17 +177,28 @@ const api = {
     const { response } = await dialog.showMessageBox(win, {
       type: "warning",
       title: "Restaurer la sauvegarde",
-      message: "Les données actuelles seront remplacées.",
+      message: hasPhotos ? "Les données et les photos actuelles seront remplacées." : "Les données actuelles seront remplacées.",
       detail: "Atlas va redémarrer après la restauration.",
       buttons: ["Restaurer", "Annuler"],
       defaultId: 1,
       cancelId: 1,
     });
-    if (response !== 0) return false;
+    if (response !== 0) {
+      fs.rmSync(tmp, { force: true });
+      return false;
+    }
 
-    const target = dbFile();
     db.close();
-    fs.copyFileSync(filePaths[0], target);
+    fs.copyFileSync(tmp, dbFile());
+    fs.rmSync(tmp, { force: true });
+    if (hasPhotos) {
+      fs.rmSync(photosDir(), { recursive: true, force: true });
+      fs.mkdirSync(photosDir(), { recursive: true });
+      for (const e of entries) {
+        const mm = /^photos\/([A-Za-z0-9-]+(?:_t)?\.jpg)$/.exec(e.entryName); // pas de chemins arbitraires
+        if (mm && !e.isDirectory) fs.writeFileSync(path.join(photosDir(), mm[1]), e.getData());
+      }
+    }
     app.relaunch();
     app.exit(0);
     return true;
@@ -234,6 +313,8 @@ function createTray() {
 app.whenReady().then(() => {
   config.init(app.getPath("userData"));
   db.init(dbFile());
+  fs.mkdirSync(photosDir(), { recursive: true });
+  cleanupPhotos();
   Menu.setApplicationMenu(null);
   createWindow();
   createTray();

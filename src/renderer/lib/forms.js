@@ -50,12 +50,58 @@
     `<div class="form-error" role="alert"></div>
      <div class="modal-foot"><button type="button" class="btn" data-cancel>Annuler</button><button class="btn primary">${label}</button></div>`;
 
+
+  /* ----- Éditeur de photos (sélection de fichiers, glisser-déposer, copier-coller) ----- */
+  A.mountPhotoEditor = (modal, initial = []) => {
+    let photos = [...initial];
+    const host = A.$("[data-photo-editor]", modal);
+    const label = "📷 Ajouter des photos : clique ici, glisse-les ou colle une image (Ctrl+V)";
+    host.innerHTML = `<div class="photo-edit"></div><div class="dropzone" tabindex="0">${label}</div><input type="file" accept="image/*" multiple hidden />`;
+    const grid = A.$(".photo-edit", host), drop = A.$(".dropzone", host), input = A.$("input[type=file]", host);
+    const render = () => {
+      grid.innerHTML = photos.map((p, i) => `<div class="ph-item"><img data-photo="${esc(p)}" data-thumb="1" alt="" />
+        <button type="button" class="x" data-rm="${i}" aria-label="Retirer la photo">✕</button>
+        <button type="button" class="star ${i === 0 ? "on" : ""}" data-cover="${i}">${i === 0 ? "★ Couverture" : "☆"}</button></div>`).join("");
+      A.hydratePhotos(grid);
+      grid.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => { photos.splice(Number(b.dataset.rm), 1); render(); }));
+      grid.querySelectorAll("[data-cover]").forEach((b) => (b.onclick = () => { const i = Number(b.dataset.cover); if (i > 0) { photos.unshift(photos.splice(i, 1)[0]); render(); } }));
+    };
+    const add = async (files) => {
+      const imgs = [...files].filter((x) => x.type.startsWith("image/"));
+      if (!imgs.length) return;
+      drop.textContent = "Import en cours…";
+      let failed = 0;
+      for (const file of imgs) {
+        if (photos.length >= 12) break;
+        try { photos.push(await A.importImage(file)); render(); } catch { failed++; }
+      }
+      drop.textContent = label;
+      if (failed) A.$(".form-error", modal).textContent = `${failed} image(s) n'ont pas pu être importées (format non pris en charge).`;
+    };
+    drop.onclick = () => input.click();
+    drop.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), input.click());
+    input.onchange = () => { add(input.files); input.value = ""; };
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); add(e.dataTransfer.files); });
+    const onPaste = (e) => {
+      if (!modal.isConnected) return document.removeEventListener("paste", onPaste);
+      const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+      if (files.length) { e.preventDefault(); add(files); }
+    };
+    document.addEventListener("paste", onPaste);
+    render();
+    return { files: () => [...photos] };
+  };
+
   /* ================= Matériel ================= */
-  A.openItemForm = ({ item = null, machine = null } = {}) => {
+  A.openItemForm = async ({ item = null, machine = null } = {}) => {
+    if (item) item = await A.api("getItem", item.id); // avec ses photos
     A.openModal({
       title: item ? "Modifier le matériel" : "Ajouter du matériel",
       wide: true,
       html: `<form novalidate>
+        <div class="field"><span>Photos</span><div data-photo-editor></div></div>
         ${itemFields(item || {})}
         ${item ? "" : `
         <label class="field"><span>Installer dans une machine (facultatif)</span>
@@ -67,6 +113,7 @@
       onMount(modal, close) {
         const f = A.$("form", modal);
         A.$("[data-cancel]", modal).onclick = close;
+        const photoEd = A.mountPhotoEditor(modal, item ? item.photos : []);
         const logField = A.$("#log-field", modal);
         if (logField) {
           const sync = () => (logField.style.display = f.elements.machine_id.value ? "flex" : "none");
@@ -77,6 +124,7 @@
           e.preventDefault();
           try {
             const data = readItem(f);
+            data.photos = photoEd.files();
             if (item) await A.api("updateItem", item.id, data);
             else await A.api("addItem", { ...data, machine_id: val(f, "machine_id") || null, log: !!f.elements.log?.checked });
             close();
@@ -184,7 +232,7 @@
           <label><input type="radio" name="mode" value="stock" ${stock.length ? "" : "disabled"} /> Déjà en stock (${stock.length})</label>
           <label id="mode-none"><input type="radio" name="mode" value="none" /> Aucun (simple retrait)</label>
         </div>
-        <div id="sec-new">${itemFields({ purchase_date: A.today() })}</div>
+        <div id="sec-new"><div class="field"><span>Photos du nouveau matériel</span><div data-photo-editor></div></div>${itemFields({ purchase_date: A.today() })}</div>
         <div id="sec-stock" hidden>
           <label class="field"><span>Matériel en stock</span>
             <select name="in_item_id">${stock.map((i) => `<option value="${i.id}">${esc(i.category_emoji || "")} ${esc(i.name)} — ${A.money(i.price)}</option>`).join("")}</select></label>
@@ -195,6 +243,7 @@
       onMount(modal, close) {
         const f = A.$("form", modal);
         A.$("[data-cancel]", modal).onclick = close;
+        const photoEd = A.mountPhotoEditor(modal, []);
         const sync = () => {
           const hasOut = !!f.elements.out_item_id.value;
           A.$("#sec-out", modal).hidden = !hasOut;
@@ -218,7 +267,7 @@
             out_outcome: val(f, "out_outcome"), out_sold_price: num(val(f, "out_sold_price")),
             reason: val(f, "reason"),
           };
-          if (mode === "new") payload.new_item = readItem(f);
+          if (mode === "new") { payload.new_item = readItem(f); payload.new_item.photos = photoEd.files(); }
           if (mode === "stock") payload.in_item_id = val(f, "in_item_id") || null;
           try {
             await A.api("changeComponent", payload);

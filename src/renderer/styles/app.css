@@ -249,3 +249,28 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .update-card .note { color: var(--muted); margin: 18px 0 0; }
 .update-card .foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
 @media (prefers-reduced-motion: reduce) { .update-card { animation: none; } }
+
+/* ---------- Atlas : photos ---------- */
+.withthumb { display: flex; align-items: center; gap: 12px; }
+.thumb-btn { position: relative; flex: none; width: 48px; height: 48px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); padding: 0; overflow: hidden; cursor: pointer; color: inherit; }
+.thumb-btn:hover { border-color: var(--accent); }
+.thumb-btn img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .2s; }
+.thumb-btn img.loaded { opacity: 1; }
+.thumb-btn .ph { position: absolute; inset: 0; display: grid; place-items: center; font-size: 22px; opacity: .8; }
+.thumb-btn .cnt { position: absolute; right: 2px; bottom: 2px; font-style: normal; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; }
+.photo-edit { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.photo-edit:empty { display: none; }
+.photo-edit .ph-item { position: relative; aspect-ratio: 4 / 3; border-radius: 8px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+.photo-edit img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-edit .x, .photo-edit .star { position: absolute; border: 0; border-radius: 6px; background: rgba(0, 0, 0, .62); color: #fff; cursor: pointer; font-size: 12px; padding: 2px 6px; }
+.photo-edit .x { top: 4px; right: 4px; }
+.photo-edit .star { bottom: 4px; left: 4px; }
+.photo-edit .star.on { background: var(--accent); color: var(--accent-contrast); cursor: default; }
+.dropzone { border: 1.5px dashed var(--border); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; }
+.dropzone:hover, .dropzone.over { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.viewer .main { background: #000; border-radius: 10px; overflow: hidden; display: grid; place-items: center; min-height: 240px; max-height: 60vh; }
+.viewer .main img { max-width: 100%; max-height: 60vh; display: block; }
+.viewer .thumbs { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.viewer .thumbs button { width: 72px; height: 54px; padding: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: var(--surface-2); cursor: pointer; }
+.viewer .thumbs button.on { border-color: var(--accent); }
+.viewer .thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }

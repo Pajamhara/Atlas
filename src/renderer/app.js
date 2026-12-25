@@ -31,7 +31,7 @@
 
   A.go = (view) => {
     A.state.view = view;
-    if (view !== "machines") A.state.machineId = null;
+    A.state.machineId = null; // un clic dans le menu ramène toujours à la liste des machines
     A.refresh();
   };
 
